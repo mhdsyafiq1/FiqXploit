@@ -1,0 +1,177 @@
+import requests
+import concurrent.futures
+import random
+import time
+import os
+import socket
+import sys
+from rich.console import Console
+from rich.table import Table
+from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn, MofNCompleteColumn
+from rich.panel import Panel
+from rich.align import Align
+
+console = Console()
+
+# --- CONFIG ---
+AUTHOR = "MHD SYAFIQ"
+VERSION = "7.2 - CLEAN BOOT MODE"
+THREADS = 70
+
+class SyafiqUltimate:
+    def __init__(self, target):
+        self.target = target.rstrip('/')
+        self.host = self.target.replace("http://", "").replace("https://", "").split("/")[0]
+        self.session = requests.Session()
+        self.found_items = []
+        self.base_filter_len = 0
+
+    def draw_banner(self):
+        # Membersihkan layar secara total (Hard Clear)
+        os.system('cls' if os.name == 'nt' else 'clear')
+
+        banner = f"""
+[bold red]
+ dP"8 888 888 888'Y88 888     888       888'Y88 888 Y88b Y88 888 88e   888'Y88 888 88e  
+C8b Y 888 888 888 ,'Y 888     888       888 ,'Y 888  Y88b Y8 888 888b  888 ,'Y 888 888D 
+ Y8b  8888888 888C8   888     888       888C8   888 b Y88b Y 888 8888D 888C8   888 88"  
+b Y8D 888 888 888 ",d 888  ,d 888  ,d   888 "   888 8b Y88b  888 888P  888 ",d 888 b,   
+8edP  888 888 888,d88 888,d88 888,d88   888     888 88b Y88b 888 88"   888,d88 888 88b, 
+                                                                                        
+                                                                                        
+[/bold red]
+[bold white]   {'='*65} [/bold white]
+[bold cyan]   OPERATOR: {AUTHOR} | {VERSION} [/bold cyan]
+[bold white]   {'='*65} [/bold white]
+"""
+        console.print(Align.center(banner))
+
+    def get_server_info(self):
+        console.print("[bold yellow][*] Gathering Intelligence...[/bold yellow]")
+        info = {}
+        try:
+            # Menggunakan timeout pendek agar tidak stuck
+            r = self.session.get(self.target, timeout=5)
+            info['Server'] = r.headers.get('Server', 'Unknown')
+            info['Powered-By'] = r.headers.get('X-Powered-By', 'Unknown')
+            info['IP'] = socket.gethostbyname(self.host)
+        except:
+            info = {'Server': 'N/A', 'Powered-By': 'N/A', 'IP': 'N/A'}
+
+        infobox = f"[white]IP Target : {info['IP']}\nServer    : {info['Server']}\nSoftware  : {info['Powered-By']}[/white]"
+        console.print(Panel(infobox, title="[bold cyan]SERVER INFO[/bold cyan]", border_style="cyan"))
+
+    def scan_logic(self, path):
+        path = path.strip()
+        if not path: return None
+        url = f"{self.target}/{path.lstrip('/')}"
+        try:
+            h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            resp = self.session.get(url, headers=h, timeout=10, allow_redirects=False)
+
+            # Anti Fake 200 Filter
+            if len(resp.text) == self.base_filter_len: return None
+
+            if resp.status_code == 200:
+                text = resp.text.lower()
+                # Penanda Shell Gacor
+                if any(x in text for x in ["uname", "shell", "terminal", "alfa", "indoxploit", "b374k"]):
+                    return {"url": url, "code": "200", "type": "SHELL DETECTED", "color": "bold red"}
+                return {"url": url, "code": "200", "type": "FILE FOUND", "color": "bold green"}
+            elif resp.status_code in [403, 401]:
+                return {"url": url, "code": str(resp.status_code), "type": "FORBIDDEN", "color": "dim white"}
+        except: pass
+        return None
+
+    def start(self, wlist):
+        self.draw_banner()
+        self.get_server_info()
+
+        # Hitung panjang body response untuk halaman 404 palsu
+        try:
+            self.base_filter_len = len(self.session.get(f"{self.target}/syafiq_{random.getrandbits(16)}.php", timeout=5).text)
+        except: self.base_filter_len = 0
+
+        if not os.path.exists(wlist):
+            console.print(f"\n[bold red][!] ERROR: Wordlist '{wlist}' tidak ditemukan![/bold red]")
+            time.sleep(3)
+            return
+
+        with open(wlist, 'r') as f:
+            paths = f.read().splitlines()
+
+        with Progress(
+            SpinnerColumn("earth"),
+            TextColumn("[bold magenta]{task.description}"),
+            BarColumn(style="bold white", complete_style="bold cyan"),
+            MofNCompleteColumn(),
+            TimeElapsedColumn(),
+            console=console
+        ) as progress:
+            task = progress.add_task("Hunting...", total=len(paths))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=THREADS) as executor:
+                futures = {executor.submit(self.scan_logic, p): p for p in paths}
+                for future in concurrent.futures.as_completed(futures):
+                    res = future.result()
+                    if res:
+                        self.found_items.append(res)
+                        if "SHELL" in res['type']:
+                            # Bunyi Beep (Hanya jalan di beberapa terminal)
+                            sys.stdout.write('\a')
+                            console.print(f"  [blink red on white]!! BOOM !![/blink red on white] [bold red]SHELL:[/bold red] {res['url']}")
+                    progress.update(task, advance=1)
+        self.final_report()
+
+    def final_report(self):
+        if not self.found_items:
+            console.print("\n[bold red][!] Target bener-bener bersih, Jenderal.[/bold red]")
+            console.input("\n[bold yellow]Tekan Enter untuk kembali ke Menu...[/bold yellow]")
+            return
+
+        table = Table(title="[bold green]MISSION ACCOMPLISHED[/bold green]", border_style="green", box=None)
+        table.add_column("STATUS", justify="center")
+        table.add_column("TYPE")
+        table.add_column("URL")
+
+        for i in self.found_items:
+            table.add_row(i['code'], f"[{i['color']}]{i['type']}[/]", i['url'])
+
+        console.print("\n", Align.center(table))
+
+        # TANYA SEBELUM SAVE
+        ask = console.input("[bold cyan]Save hasil ke file? (y/n): [/bold cyan]").lower()
+        if ask == 'y':
+            filename = f"harta_syafiq_{int(time.time())}.txt"
+            with open(filename, "w") as f:
+                for i in self.found_items:
+                    f.write(f"[{i['code']}] {i['type']} -> {i['url']}\n")
+            console.print(f"[bold green][+] LOG SAVED: {filename}")
+
+        console.input("\n[bold yellow]Tekan Enter untuk kembali ke Menu...[/bold yellow]")
+
+if __name__ == "__main__":
+    while True:
+        try:
+            # Bersihkan riwayat sebelum input baru
+            os.system('cls' if os.name == 'nt' else 'clear')
+            console.print(Panel(Align.center(f"[bold red]SHELL FINDER[/bold red]\n[bold white]AUTHOR: {AUTHOR} | {VERSION}[/bold white]"), border_style="red"))
+
+            target = console.input("[bold green]Target URL (atau 'exit'): [/bold green]")
+            if target.lower() == 'exit':
+                os.system('clear')
+                console.print("[bold red]Mission Aborted. System Offline.[/bold red]")
+                break
+
+            wlist = console.input("[bold green]Wordlist   : [/bold green]")
+
+            if not target.startswith("http"):
+                target = "http://" + target
+
+            SyafiqUltimate(target).start(wlist)
+
+        except KeyboardInterrupt:
+            console.print("\n[bold red][!] Keluar sistem...")
+            break
+        except Exception as e:
+            console.print(f"\n[bold red][!] Error: {e}")
+            time.sleep(3)
